@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Peltier Control ファームウェア更新（Bluetooth）</title>
+<style>
+:root{font-family:"Source Sans 3","Yu Gothic UI",system-ui,sans-serif;color:#183139;background:#f1f5f4;line-height:1.7;font-size:16px}
+*{box-sizing:border-box}body{margin:0}
+header{background:#123a40;color:#fff;padding:28px max(22px,calc((100vw - 760px)/2));border-bottom:4px solid #9cdbbf}
+header p{font-size:14px;color:#b5d8d2;margin:4px 0 0}h1{font-size:26px;margin:0;line-height:1.4}
+h2{font-size:19px;margin:0 0 12px}main{max-width:804px;padding:24px 22px;margin:auto}
+section{background:#fff;border:1px solid #d1dfdc;border-radius:14px;padding:22px 24px;margin-bottom:18px}
+p{margin:8px 0}ol,ul{padding-left:22px;margin:8px 0}li{margin-bottom:4px}
+button{font:inherit;font-weight:600;cursor:pointer;border:1px solid #9db9b1;border-radius:8px;padding:10px 20px;color:#173d36;background:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}.primary{background:#126d59;color:#fff;border-color:#126d59;min-width:180px}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #c19124;outline-offset:3px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+input{font:inherit;border:1px solid #a7bfba;border-radius:7px;padding:9px 10px;max-width:100%}
+input[type=file]{width:100%;background:#f5f9f7}input[type=password]{width:100%;max-width:360px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.muted{color:#5c716d;font-size:14px}.info{white-space:pre-line;font-size:15px;margin:12px 0 0;padding:10px 14px;background:#f2f7f5;border-radius:8px}
+.info:empty{display:none}
+.alert{border-left:4px solid #b3412f;background:#fff1ee;padding:12px 16px;border-radius:6px;color:#7d2a1e}
+.notice{border-left:3px solid #bc8528;padding:8px 14px;margin:12px 0;background:#fff9ed;font-size:14px}
+progress{width:100%;height:14px;accent-color:#126d59;margin-top:14px}
+#status{min-height:28px;color:#215d4c;white-space:pre-line}#status.error{color:#9e3529}
+#blockers:empty{display:none}#blockers{color:#7a5a17;font-size:14px}
+details{margin-top:14px}summary{cursor:pointer;color:#315a50}
+pre{background:#f2f5f4;white-space:pre-wrap;overflow:auto;max-height:240px;font-size:12px;padding:12px;border-radius:8px}
+footer{font-size:12px;color:#5c716d;margin:20px 0}[hidden]{display:none!important}
+@media(max-width:560px){header{padding:22px 18px}main{padding:16px 12px}section{padding:18px}h1{font-size:22px}.row button{flex:1}}
+</style></head><body>
+<header><h1>Peltier Control ファームウェア更新</h1><p>最新版をインターネットから取得し、Bluetoothで基板に書き込みます。</p></header>
+<main>
+<p id="unsupported" class="alert" role="alert" hidden>このブラウザーはBluetoothに対応していません。PC（Windows・Mac）またはAndroidのChromeかEdgeで開いてください。iPhone・iPadでは「Peltier Control」アプリから更新します。</p>
+
+<section aria-labelledby="packageHeading"><h2 id="packageHeading">1. ファームウェアを用意する</h2>
+<p id="latest" class="muted">最新版を確認しています…</p>
+<div class="row"><button id="download" type="button" disabled>最新版をダウンロード</button></div>
+<details><summary>手元の firmware.zip を使う</summary>
+<label for="file">firmware.zip</label><input id="file" type="file" accept=".zip,application/zip">
+<p class="muted">配布ZIPを展開した場合は、中の firmware.zip を選びます。</p></details>
+<p id="packageInfo" class="info" role="status"></p>
+</section>
+
+<section aria-labelledby="boardHeading"><h2 id="boardHeading">2. 基板に接続する</h2>
+<ol class="muted"><li>基板の出力を停止し、電源を入れます。このPC・スマートフォンは、いつものWi-Fiやモバイル通信のままで構いません。</li>
+<li>このブラウザーで初めて接続する基板は、<strong>基板の電源を入れるかリセットしてから3分以内</strong>に接続してください。基板に登録します。</li></ol>
+<p class="notice">基板が覚える登録は4台までです。5台目を登録すると、最も古い登録（iPhoneのアプリを含む）が置き換わります。</p>
+<div class="row"><button id="connect" type="button">Bluetoothで接続</button><button id="disconnect" type="button" hidden>切断</button></div>
+<p id="boardInfo" class="info" role="status"></p>
+</section>
+
+<section aria-labelledby="writeHeading"><h2 id="writeHeading">3. 書き込む</h2>
+<label for="password">OTAパスワード</label><input id="password" type="password" autocomplete="off" value="Peltier-Update">
+<p class="muted">初期値は Peltier-Update です。配布者から変更後のパスワードを案内された場合は、その値を入力します。</p>
+<ul id="blockers"></ul>
+<progress id="progress" max="100" value="0" aria-label="書き込みの進み具合"></progress>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="row"><button id="write" class="primary" type="button" disabled>書き込む</button><button id="abort" type="button" hidden>中止</button></div>
+<p class="muted">書き込み中は出力が止まります。完了するまでこのページを閉じず、基板の近くで待ってください。途中でBluetoothが切れても、約60秒以内なら続きから送れます。</p>
+<details><summary>ログ</summary><pre id="log"></pre></details>
+</section>
+<footer>ファイルの検証はこのブラウザー内で行います。登録の鍵はこのブラウザーだけに保存します。</footer>
+</main>
+<script>
+'use strict';
+(() => {
+const SERVICE = '7bc23e30-9d5b-4c72-a885-9e5087341200';
+const COMMAND = '7bc23e30-9d5b-4c72-a885-9e5087341201';
+const RESPONSE = '7bc23e30-9d5b-4c72-a885-9e5087341202';
+const DATA = '7bc23e30-9d5b-4c72-a885-9e5087341203';
+const PROGRESS = '7bc23e30-9d5b-4c72-a885-9e5087341204';
+const PLACEHOLDER = '0000000000000000';
+const KEY_STORE = 'peltier-control.ble-keys';
+const FORMAT = 'main-board-flash/v1', BOARD_ID = 'tps55289-main-board-c6';
+const FLASH_BYTES = 8 * 1024 * 1024, MAX_ZIP = 20 * 1024 * 1024;
+// Packet sizes including the 8-byte header. The board asks for an ATT MTU of 247; the last
+// size fits the minimum MTU of 23. Browsers do not report the MTU, so the sender steps down.
+const PACKET_SIZES = [244, 182, 128, 64, 20];
+const NOT_SUPPORTED = '基板のファームウェアがBLE更新に対応していません。一度USBかWi-Fi更新（/update）で1.1.0以上を書き込んでください。';
+const REBOOT_LIMIT_MS = 120000;
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const state = {latest: null, pkg: null, source: '', device: null, link: null, board: null,
+  busy: false, phase: 'idle', confirmed: 0, foreignPending: false, cancel: false, sizeIndex: 0,
+  expectReboot: false, startedAt: 0, startedBytes: 0, wakeLock: null};
+
+class Fail extends Error {}
+class Invalid extends Fail {}
+class LinkLost extends Error {}
+class OutcomeUnknown extends Error {}
+class Paused extends Error { constructor(confirmed, message) { super(message); this.confirmed = confirmed; } }
+class Aborted extends Error {}
+class Stopped extends Error {}
+
+function log(text) {
+  $('log').textContent += new Date().toLocaleTimeString('ja-JP') + ' ' + text + '\n';
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function status(text, error = false) { $('status').textContent = text || ''; $('status').className = error ? 'error' : ''; }
+function need(condition, message) { if (!condition) throw new Invalid(message); }
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+async function sha256(data) { return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', data))); }
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; table[i] = c >>> 0; }
+  return table;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+const u16 = (b, o) => b[o] | b[o + 1] << 8;
+const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+const bytesText = n => n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : Math.round(n / 1024) + ' KB';
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new LinkLost(message)), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+
+// ---- Versions -------------------------------------------------------------------------------
+function leadingVersion(text) { const m = /^v?(\d+\.\d+\.\d+)(?:\s|$)/.exec(text || ''); return m ? m[1] : null; }
+function isNewer(a, b) {
+  const x = leadingVersion(a), y = leadingVersion(b);
+  if (!x || !y) return null;
+  const p = x.split('.').map(Number), q = y.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (p[i] !== q[i]) return p[i] > q[i];
+  return false;
+}
+
+// ---- firmware.zip (same checks as the board's /update page and the iPhone app) ----------------
+async function inflateRaw(data, size, name) {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const out = new Uint8Array(size);
+  let length = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (length + value.length > size) { reader.cancel().catch(() => {}); throw new Error('too large'); }
+      out.set(value, length);
+      length += value.length;
+    }
+  } catch { throw new Invalid('ZIP内のファイルを展開できません。' + name); }
+  need(length === size, 'ZIP内のファイルを展開できません。' + name);
+  return out;
+}
+
+async function readZip(bytes, wanted) {
+  need(bytes.length <= MAX_ZIP, 'ZIPが大きすぎます。');
+  let end = -1;
+  for (let p = bytes.length - 22, low = Math.max(0, bytes.length - 22 - 65535); p >= low; p--)
+    if (u32(bytes, p) === 0x06054b50) { end = p; break; }
+  need(end >= 0, 'ZIPとして読めません。');
+  need(u16(bytes, end + 4) === 0 && u16(bytes, end + 6) === 0, '分割ZIPには対応していません。');
+  const count = u16(bytes, end + 10), directorySize = u32(bytes, end + 12), directoryOffset = u32(bytes, end + 16);
+  need(count === u16(bytes, end + 8) && count <= 16 && directoryOffset + directorySize <= end, 'ZIPの構成が不正です。');
+  const files = new Map(), names = new Set();
+  let total = 0, p = directoryOffset;
+  for (let i = 0; i < count; i++) {
+    need(p + 46 <= end && u32(bytes, p) === 0x02014b50, 'ZIPの目次が壊れています。');
+    const flags = u16(bytes, p + 8), method = u16(bytes, p + 10), crc = u32(bytes, p + 16);
+    const compressed = u32(bytes, p + 20), size = u32(bytes, p + 24), local = u32(bytes, p + 42);
+    const nameLength = u16(bytes, p + 28), extraLength = u16(bytes, p + 30), commentLength = u16(bytes, p + 32);
+    need(p + 46 + nameLength <= end, 'ZIP内のファイル名が不正です。');
+    let name;
+    try { name = new TextDecoder('utf-8', {fatal: true}).decode(bytes.subarray(p + 46, p + 46 + nameLength)); }
+    catch { throw new Invalid('ZIP内のファイル名が不正です。'); }
+    need(!(flags & 1), '暗号化されたZIPには対応していません。');
+    need(/^[A-Za-z0-9_.-]+$/.test(name) && !names.has(name), 'ZIP内のファイル名が不正です。');
+    names.add(name);
+    total += size;
+    need(total <= MAX_ZIP, 'ZIPの展開後サイズが大きすぎます。');
+    if (wanted(name)) {
+      need(local + 30 <= bytes.length && u32(bytes, local) === 0x04034b50, 'ZIP内のファイルが壊れています。' + name);
+      const start = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28);
+      need(start + compressed <= bytes.length, 'ZIP内のファイルが途中で切れています。' + name);
+      const stored = bytes.subarray(start, start + compressed);
+      let data;
+      if (method === 0) { need(compressed === size, 'ZIP内のサイズが一致しません。' + name); data = stored.slice(); }
+      else if (method === 8) data = size ? await inflateRaw(stored, size, name) : new Uint8Array(0);
+      else throw new Invalid('対応していない圧縮形式です。' + name);
+      need(crc32(data) === crc, 'ZIP内のファイルの破損を検出しました。' + name);
+      files.set(name, data);
+    }
+    p += 46 + nameLength + extraLength + commentLength;
+  }
+  return files;
+}
+
+const isEsp32c6Image = d => d.length >= 24 && d[0] === 0xe9 && d[12] === 13 && d[13] === 0;
+function partitionTable(b) {
+  const entries = [];
+  for (let p = 0; p + 32 <= b.length && u16(b, p) === 0x50aa; p += 32) {
+    const address = u32(b, p + 4), size = u32(b, p + 8);
+    need(size > 0 && address % 4096 === 0 && address + size <= FLASH_BYTES && (u32(b, p + 28) & 1) === 0,
+      '対応するパーティション構成ではありません。');
+    entries.push({type: b[p + 2], subtype: b[p + 3], address, size});
+  }
+  let end = 0x9000;
+  for (const e of [...entries].sort((a, c) => a.address - c.address)) {
+    need(e.address >= end, 'パーティションが重複しています。');
+    end = e.address + e.size;
+  }
+  return entries;
+}
+
+async function loadPackage(bytes) {
+  const files = await readZip(bytes, n => n === 'manifest.json' || n.endsWith('.bin'));
+  const raw = files.get('manifest.json');
+  need(raw, '配布ZIPの中にある firmware.zip を選んでください。');
+  need(raw.length <= 65536, '配布情報が大きすぎます。');
+  let m = null;
+  try { m = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(raw)); } catch {}
+  need(m && m.format === FORMAT, '対応する配布ZIPではありません。PlatformIOが作った firmware.zip を選んでください。');
+  need(m.board_id === BOARD_ID && m.chip === 'esp32c6' && m.flash_size === '8MB',
+    'TPS55289 Main Board / ESP32-C6 / 8MB用のファイルを選んでください。');
+  for (const text of [m.board_name, m.version, m.environment, m.built_at])
+    need(typeof text === 'string' && text.length > 0 && text.length <= 160, '配布情報が不正です。');
+  need(Array.isArray(m.images) && m.images.length === 4, '必要な4ファイルがそろっていません。');
+  need([...files.keys()].filter(n => n.endsWith('.bin')).length === 4, '余分なイメージがあります。');
+  const byRole = {}, used = new Set();
+  let nextFree = 0;
+  for (const image of [...m.images].sort((a, c) => (a && a.offset) - (c && c.offset))) {
+    need(image && ['bootloader', 'partitions', 'ota_data', 'firmware'].includes(image.role) && !byRole[image.role],
+      '書き込みファイルの種類が不正です。');
+    need(typeof image.file === 'string' && /^[A-Za-z0-9_.-]+\.bin$/.test(image.file) && !used.has(image.file),
+      '書き込みファイル名が不正です。');
+    used.add(image.file);
+    need(Number.isInteger(image.offset) && Number.isInteger(image.size) && typeof image.sha256 === 'string',
+      '書き込みファイルの情報が不正です。');
+    const data = files.get(image.file);
+    need(data && data.length > 0 && data.length === image.size && await sha256(data) === image.sha256,
+      'ファイルの破損を検出しました。' + image.file);
+    need(image.offset >= nextFree && image.offset % 4096 === 0 && image.offset + data.length <= FLASH_BYTES,
+      '書き込みアドレスが不正か重複しています。');
+    if (image.role === 'bootloader' || image.role === 'firmware') need(isEsp32c6Image(data), 'ESP32-C6用のイメージではありません。');
+    byRole[image.role] = {image, data};
+    nextFree = Math.ceil((image.offset + data.length) / 4096) * 4096;
+  }
+  const {bootloader, partitions, ota_data: otaData, firmware} = byRole;
+  need(bootloader && partitions && otaData && firmware, '必要な4ファイルがそろっていません。');
+  need(bootloader.image.offset === 0 && partitions.image.offset === 0x8000 && partitions.data.length <= 4096,
+    'ブート領域の配置が不正です。');
+  const table = partitionTable(partitions.data);
+  for (const [role, type, subtype] of [[firmware, 0, 16], [otaData, 1, 0]]) {
+    const hits = table.filter(e => e.type === type && e.subtype === subtype);
+    need(hits.length === 1 && hits[0].address === role.image.offset && role.data.length <= hits[0].size,
+      'イメージがパーティションに収まりません。');
+  }
+  return {version: m.version, release: leadingVersion(m.version), environment: m.environment, builtAt: m.built_at,
+    firmware: firmware.data, firmwareSha: firmware.image.sha256, partitionsSha: partitions.image.sha256};
+}
+
+// ---- Registration keys (kept in this browser only) -------------------------------------------
+function loadKeys() {
+  try { const value = JSON.parse(localStorage.getItem(KEY_STORE) || '{}'); return value && typeof value === 'object' ? value : {}; }
+  catch { return {}; }
+}
+function keyFor(id) { const key = loadKeys()[id]; return typeof key === 'string' && /^[0-9a-f]{16}$/.test(key) && key !== PLACEHOLDER ? key : null; }
+function saveKey(id, key) { const keys = loadKeys(); keys[id] = key; localStorage.setItem(KEY_STORE, JSON.stringify(keys)); }
+function forgetKey(id) { const keys = loadKeys(); delete keys[id]; localStorage.setItem(KEY_STORE, JSON.stringify(keys)); }
+
+// ---- BLE link: the board's text frames (src/ble_control.h) and update channel -----------------
+class Link {
+  constructor(device) {
+    this.device = device; this.sequence = 0; this.queue = Promise.resolve();
+    this.credential = PLACEHOLDER; this.closed = false; this.notices = []; this.waiters = []; this.listening = false;
+  }
+  async open() {
+    const server = await withTimeout(this.device.gatt.connect(), 20000,
+      '基板に接続できません。基板の電源と距離を確かめ、ほかの端末のBluetooth接続を切ってから再試行してください。');
+    const service = await server.getPrimaryService(SERVICE);
+    this.command = await service.getCharacteristic(COMMAND);
+    this.response = await service.getCharacteristic(RESPONSE);
+    try { this.data = await service.getCharacteristic(DATA); this.progress = await service.getCharacteristic(PROGRESS); }
+    catch { this.data = this.progress = null; }
+  }
+  get connected() { return !this.closed && this.device.gatt.connected; }
+  close() { this.closed = true; for (const waiter of this.waiters.splice(0)) waiter('closed'); }
+  request(path, body = '') {
+    const operation = this.queue.then(() => withTimeout(this.exchange(path, body), 25000,
+      'BLEの応答がありません。'));
+    this.queue = operation.catch(() => {});
+    return operation.catch(error => { throw error instanceof LinkLost && this.sent ? new OutcomeUnknown(error.message) : error; });
+  }
+  async writeFrame(text) {
+    const bytes = new TextEncoder().encode(text + '\n');
+    // Twenty bytes also works with the minimum ATT MTU of 23.
+    for (let offset = 0; offset < bytes.length; offset += 20)
+      await this.command.writeValueWithResponse(bytes.slice(offset, offset + 20));
+  }
+  async exchange(path, body) {
+    this.sent = false;
+    if (!this.connected) throw new LinkLost('Bluetoothに接続してください。');
+    const id = (++this.sequence).toString(16).padStart(8, '0');
+    try { await this.writeFrame('Q' + id + '|' + this.credential + '|' + path + '|' + body); }
+    catch (error) { throw new LinkLost('Bluetoothで送信できませんでした。' + (error.message || '')); }
+    this.sent = true;
+    const deadline = performance.now() + 20000, parts = [];
+    let offset = 0, total = null;
+    try {
+      while (total === null || offset < total) {
+        if (!this.connected) throw new Error('Bluetoothが切断されました。');
+        if (performance.now() > deadline) throw new Error('BLEの応答待ちが終了しました。');
+        await this.writeFrame('R' + id + '|' + offset);
+        const value = await this.response.readValue();
+        const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        const separators = [];
+        for (let i = 0; i < bytes.length && separators.length < 3; i++) if (bytes[i] === 124) separators.push(i);
+        if (separators.length < 3) { await sleep(30); continue; }
+        const header = new TextDecoder().decode(bytes.slice(0, separators[2])).split('|');
+        if (header[0] !== id || Number(header[1]) !== offset) { await sleep(30); continue; }
+        const size = Number(header[2]), part = bytes.slice(separators[2] + 1);
+        if (!Number.isInteger(size) || size <= 0 || size > 12288 || (total !== null && size !== total) || !part.length || offset + part.length > size)
+          throw new Error('BLEの受信データを確認できません。');
+        total = size; parts.push(part); offset += part.length;
+      }
+    } catch (error) { throw new OutcomeUnknown(error.message + ' 実行済みの可能性があります。'); }
+    const bytes = new Uint8Array(total);
+    offset = 0;
+    for (const part of parts) { bytes.set(part, offset); offset += part.length; }
+    try { return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)); }
+    catch { throw new OutcomeUnknown('基板の応答を読み取れません。実行済みの可能性があります。'); }
+  }
+  async listen() {
+    if (this.listening) return;
+    this.notices = [];
+    this.progress.addEventListener('characteristicvaluechanged', event => {
+      if (!this.closed && event.target === this.progress) this.deliver(event.target.value);
+    });
+    await this.progress.startNotifications();
+    this.listening = true;
+  }
+  deliver(view) {
+    const fields = new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset, view.byteLength)).split('|');
+    if (fields.length !== 3 || !['ok', 'resend', 'crc', 'abort', 'done', 'idle'].includes(fields[2])) return;
+    const confirmed = Number(fields[0]), next = Number(fields[1]);
+    if (!Number.isInteger(confirmed) || !Number.isInteger(next) || confirmed < 0 || next < confirmed) return;
+    const notice = {confirmed, next, code: fields[2]}, waiter = this.waiters.shift();
+    if (waiter) waiter(notice); else this.notices.push(notice);
+  }
+  nextNotice(ms) {
+    if (this.notices.length) return Promise.resolve(this.notices.shift());
+    if (this.closed) return Promise.resolve('closed');
+    return new Promise(resolve => {
+      const waiter = value => { clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => {
+        const index = this.waiters.indexOf(waiter);
+        if (index >= 0) this.waiters.splice(index, 1);
+        resolve('timeout');
+      }, ms);
+      this.waiters.push(waiter);
+    });
+  }
+}
+
+function watchDevice(device) {
+  if (device.peltierWatched) return;
+  device.peltierWatched = true;
+  device.addEventListener('gattserverdisconnected', () => {
+    if (state.link && state.link.device === device) state.link.close();
+    log('Bluetoothが切断されました。');
+    if (!state.busy && !state.expectReboot && state.board) $('boardInfo').textContent += '\n（切断されました。「Bluetoothで接続」で再接続できます）';
+    render();
+  });
+}
+
+// Opens a link with this browser's key, registering first when needed. Returns /api/ble-update/info.
+async function openBoard(device) {
+  const link = new Link(device);
+  state.link = link;
+  await link.open();
+  if (!link.data || !link.progress) throw new Fail(NOT_SUPPORTED);
+  let key = keyFor(device.id), info = null;
+  if (key) {
+    link.credential = key;
+    info = await link.request('/api/ble-update/info');
+    if (!info.ok && info.message.includes('接続先が違います')) {
+      forgetKey(device.id);
+      key = null;
+      log('保存していた登録を基板が受け付けませんでした。登録し直します。');
+    } else if (!info.ok) throw new Fail(info.message.includes('未対応の操作') ? NOT_SUPPORTED : info.message);
+  }
+  if (!key) {
+    link.credential = PLACEHOLDER;
+    const paired = await link.request('/api/ble-pair');
+    if (!paired.ok) {
+      throw new Fail(paired.message.includes('受付時間外') ? paired.message :
+        '登録できませんでした。基板の電源を入れ直すかリセットしてから、3分以内に接続してください。' +
+        '基板の版が古い（1.1.0より前）場合は、一度USBかWi-Fi更新で新しい版を書き込んでください。（' + paired.message + '）');
+    }
+    if (typeof paired.key !== 'string' || !/^[0-9a-f]{16}$/.test(paired.key) || paired.key === PLACEHOLDER)
+      throw new Fail('登録の応答を読み取れませんでした。');
+    saveKey(device.id, paired.key);
+    link.credential = paired.key;
+    log('このブラウザーを基板に登録しました。');
+    info = await link.request('/api/ble-update/info');
+    if (!info.ok) throw new Fail(info.message.includes('未対応の操作') ? NOT_SUPPORTED : info.message);
+  }
+  if (!info.firmware || typeof info.firmware.build !== 'string') throw new Fail('基板の情報を読み取れません。');
+  return info;
+}
+
+function showBoard(info) {
+  const f = info.firmware;
+  state.board = {firmware: f, info};
+  state.foreignPending = !!(info.pending && state.pkg &&
+    (info.pending.size !== state.pkg.firmware.length || info.pending.sha256 !== state.pkg.firmwareSha));
+  $('boardInfo').textContent = `接続中：${f.project || 'Peltier Control'}\n版 ${f.version || '不明'}（${f.build}、${f.partition}）\n機器ID ${f.device_id || '不明'}` +
+    (info.pending ? `\n途中の更新があります（${bytesText(info.pending.confirmed)} / ${bytesText(info.pending.size)}）` : '');
+  render();
+}
+
+// ---- Transfer (same rules as the iPhone app's UpdateTransfer) ----------------------------------
+async function transfer(link, pkg, start, blockSize, windowBytes) {
+  const firmware = pkg.firmware, total = firmware.length, crcs = [];
+  for (let offset = 0; offset < total; offset += blockSize) crcs.push(crc32(firmware.subarray(offset, Math.min(offset + blockSize, total))));
+  let confirmed = start, next = start, stalls = 0, lastResendAt = -1;
+  while (confirmed < total) {
+    if (state.cancel) throw new Stopped();
+    while (next < total && next < confirmed + windowBytes) {
+      const blockEnd = Math.min((Math.floor(next / blockSize) + 1) * blockSize, total);
+      const size = Math.min(PACKET_SIZES[state.sizeIndex] - 8, blockEnd - next);
+      const packet = new Uint8Array(8 + size), view = new DataView(packet.buffer);
+      view.setUint32(0, next, true);
+      view.setUint32(4, crcs[Math.floor(next / blockSize)], true);
+      packet.set(firmware.subarray(next, next + size), 8);
+      try { await link.data.writeValueWithoutResponse(packet); }
+      catch (error) {
+        if (!link.connected) throw new Paused(confirmed, 'Bluetoothが切れました。');
+        if (state.sizeIndex >= PACKET_SIZES.length - 1) throw new Paused(confirmed, 'データを送れません。' + (error.message || ''));
+        state.sizeIndex++;
+        log(`送信に失敗したため、パケットを${PACKET_SIZES[state.sizeIndex]}バイトに下げます。`);
+        next = confirmed;
+        break;
+      }
+      next += size;
+    }
+    const notice = await link.nextNotice(5000);
+    if (notice === 'closed') throw new Paused(confirmed, 'Bluetoothが切れました。');
+    if (notice === 'timeout') {
+      if (++stalls > 3) throw new Paused(confirmed, '基板からの確認が届きません。');
+      next = confirmed;
+      continue;
+    }
+    stalls = 0;
+    if (notice.confirmed > confirmed) { confirmed = Math.min(notice.confirmed, total); record(confirmed); }
+    if (notice.code === 'abort') throw new Aborted();
+    if (notice.code === 'resend' || notice.code === 'crc') {
+      // Repeated resends without progress: the link likely cuts packets (smaller MTU).
+      if (lastResendAt === confirmed && state.sizeIndex < PACKET_SIZES.length - 1) {
+        state.sizeIndex++;
+        log(`再送が続くため、パケットを${PACKET_SIZES[state.sizeIndex]}バイトに下げます。`);
+      }
+      lastResendAt = confirmed;
+      next = Math.max(confirmed, Math.min(notice.next, total));
+    }
+  }
+}
+
+function record(confirmed) {
+  state.confirmed = confirmed;
+  const total = state.pkg.firmware.length, seconds = (performance.now() - state.startedAt) / 1000;
+  $('progress').value = Math.floor(confirmed * 100 / total);
+  let text = `送信中 ${Math.floor(confirmed * 100 / total)}%（${bytesText(confirmed)} / ${bytesText(total)}）`;
+  if (seconds > 1 && confirmed > state.startedBytes) {
+    const speed = (confirmed - state.startedBytes) / seconds;
+    text += `\n約 ${(speed / 1024).toFixed(1)} KB/秒・残り約 ${Math.ceil((total - confirmed) / speed)} 秒`;
+  }
+  status(text);
+}
+
+function sendablePassword(text) {
+  return text.length > 0 && text.length <= 36 && /^[\x21-\x7e]+$/.test(text) && !/[%+&=|]/.test(text);
+}
+
+async function holdScreen(on) {
+  try {
+    if (on && !state.wakeLock && navigator.wakeLock) state.wakeLock = await navigator.wakeLock.request('screen');
+    if (!on && state.wakeLock) { await state.wakeLock.release(); state.wakeLock = null; }
+  } catch {}
+}
+
+async function ensureLink() {
+  if (state.link && state.link.connected) return state.link;
+  if (!state.device) throw new Fail('「Bluetoothで接続」を押して基板を選んでください。');
+  status('Bluetoothに再接続しています…');
+  showBoard(await openBoard(state.device));
+  return state.link;
+}
+
+async function runUpdate() {
+  const pkg = state.pkg;
+  setBusy(true, 'preparing');
+  state.cancel = false;
+  await holdScreen(true);
+  try {
+    const link = await ensureLink();
+    status('基板の更新情報を確認中…');
+    const info = await link.request('/api/ble-update/info');
+    if (!info.ok) throw new Fail(info.message.includes('未対応の操作') ? NOT_SUPPORTED : info.message);
+    showBoard(info);
+    if (info.busy) throw new Fail('基板は別の更新か再起動を処理中です。');
+    if (info.partition_sha256 !== pkg.partitionsSha) throw new Fail('保存領域の構成が基板と異なります。USB方式で書き込んでください。');
+    if (pkg.firmware.length > info.max_firmware_size) throw new Fail('アプリ本体が基板の更新領域に収まりません。');
+    if (!(info.block_size > 0 && info.window >= info.block_size)) throw new Fail('基板の更新情報が不正です。');
+    if (state.foreignPending) throw new Fail('基板に別の内容の更新が途中で残っています。「中止」を押してからやり直してください。');
+    await link.listen();
+    status(info.pending ? '続きからの再開を送信中…' : '更新の開始を送信中（出力が停止します）…');
+    let started;
+    try {
+      started = await link.request('/api/ble-update/begin',
+        `size=${pkg.firmware.length}&sha256=${pkg.firmwareSha}&partitions=${pkg.partitionsSha}&password=${$('password').value}`);
+    } catch (error) {
+      if (error instanceof OutcomeUnknown)
+        throw new Paused(state.confirmed, error.message + ' 接続を確かめてから「続きから書き込む」を押してください（同じファイルなら続きから送ります）。');
+      throw error;
+    }
+    if (!started.ok) throw new Fail(started.message);
+    if (started.size !== pkg.firmware.length || !(started.confirmed >= 0 && started.confirmed <= started.size) || started.confirmed % info.block_size)
+      throw new Fail('基板の応答が不正です。');
+    log(started.message + (started.confirmed ? `（${bytesText(started.confirmed)}から）` : ''));
+    state.phase = 'transferring';
+    state.startedAt = performance.now();
+    state.startedBytes = started.confirmed;
+    render();
+    record(started.confirmed);
+    await transfer(link, pkg, started.confirmed, info.block_size, info.window);
+    state.phase = 'verifying';
+    render();
+    status('基板で検証中…');
+    const previous = state.board.firmware;
+    state.expectReboot = true;
+    try {
+      const reply = await link.request('/api/ble-update/finish');
+      if (!reply.ok) throw new Fail(reply.message);
+      log(reply.message);
+    } catch (error) {
+      if (error instanceof Fail) throw error;
+      log('完了の応答を確認できません。実行済みの可能性があるため、再起動後の版で確かめます。');
+    }
+    await verifyReboot(previous, pkg);
+  } catch (error) {
+    if (error instanceof Paused) {
+      state.phase = 'paused';
+      if (error.confirmed) state.confirmed = error.confirmed;
+      status(error.message + '\n基板は書き込み済みの位置を約60秒保留しています。「続きから書き込む」を押してください。', true);
+    } else if (error instanceof Stopped) {
+      state.phase = 'paused';
+      status('送信を止めました。');
+    } else if (error instanceof Aborted) {
+      state.phase = 'failed';
+      status('基板が更新を中止しました（電池の低下、時間切れ、書き込みエラーなど）。出力は自動で再開しません。', true);
+    } else {
+      state.phase = 'failed';
+      status(error.message || '書き込めませんでした。', true);
+    }
+    log(status_text());
+  } finally {
+    state.expectReboot = false;
+    await holdScreen(false);
+    setBusy(false);
+  }
+}
+const status_text = () => $('status').textContent.replace(/\n/g, ' ');
+
+async function verifyReboot(previous, pkg) {
+  state.phase = 'rebooting';
+  render();
+  $('progress').value = 100;
+  status('書き込みと検証が完了しました。基板の再起動を待っています…');
+  const deadline = Date.now() + REBOOT_LIMIT_MS;
+  await sleep(4000);
+  while (Date.now() < deadline) {
+    try {
+      if (!state.link || !state.link.connected) {
+        const link = new Link(state.device);
+        link.credential = keyFor(state.device.id) || PLACEHOLDER;
+        state.link = link;
+        await link.open();
+      }
+      const info = await state.link.request('/api/ble-update/info');
+      if (info.ok && info.firmware) {
+        const f = info.firmware, changed = f.build !== previous.build || f.partition !== previous.partition;
+        if (changed && (!pkg.release || !f.version || f.version === pkg.release)) {
+          showBoard(info);
+          state.phase = 'completed';
+          status(pkg.release && f.version ?
+            `更新を確認しました（版 ${f.version}、${f.partition}）。出力はOFFで操作を待っています。` :
+            `再起動を確認しました（${f.build}、${f.partition}）。版番号のないファイルのため、版は照合していません。`);
+          log(status_text());
+          return;
+        }
+        if (changed) throw new Fail(`再起動後の版が ${f.version} です（期待した版は ${pkg.release}）。`);
+      }
+    } catch (error) {
+      if (error instanceof Fail) throw error;
+    }
+    await sleep(3000);
+  }
+  throw new Fail('再起動後の版を確認できません。「Bluetoothで接続」を押して、基板の版を確かめてください。');
+}
+
+async function abortUpdate() {
+  if (state.busy && state.phase === 'transferring') { state.cancel = true; return; }
+  if (state.busy) return;
+  setBusy(true);
+  try {
+    const link = await ensureLink();
+    status('中止を送信中…');
+    const reply = await link.request('/api/ble-update/abort');
+    state.foreignPending = false;
+    state.phase = 'failed';
+    status(reply.ok ? '更新を中止しました。出力は自動で再開しません。' : reply.message, !reply.ok);
+    const info = await link.request('/api/ble-update/info');
+    if (info.ok) showBoard(info);
+  } catch (error) {
+    status(error instanceof OutcomeUnknown ? '中止の応答を確認できません。実行済みの可能性があります。' : error.message, true);
+  } finally { setBusy(false); }
+}
+
+// ---- Getting the firmware ---------------------------------------------------------------------
+async function checkLatest() {
+  try {
+    const response = await fetch('latest.json', {cache: 'no-store'});
+    if (!response.ok) throw new Error();
+    const latest = await response.json();
+    if (!latest || latest.file !== 'firmware.zip' || !/^[0-9a-f]{64}$/.test(latest.sha256) || !Number.isInteger(latest.size) ||
+        latest.size <= 0 || latest.size > MAX_ZIP || typeof latest.version !== 'string' || latest.version.length > 160) throw new Error();
+    state.latest = latest;
+    $('latest').textContent = `最新版：${latest.version}` + (latest.built_at ? `（${new Date(latest.built_at).toLocaleDateString('ja-JP')}作成）` : '') +
+      `・${bytesText(latest.size)}`;
+  } catch {
+    $('latest').textContent = '最新版の情報を取得できません。インターネット接続を確かめるか、手元の firmware.zip を選んでください。';
+  }
+  render();
+}
+
+async function usePackage(bytes, source) {
+  state.pkg = null;
+  state.confirmed = 0;
+  $('progress').value = 0;
+  $('packageInfo').textContent = '';
+  status('配布ファイルの構成とハッシュを確認しています…');
+  state.pkg = await loadPackage(bytes);
+  state.source = source;
+  state.phase = 'idle';
+  const pkg = state.pkg;
+  $('packageInfo').textContent = `${source}\n版 ${pkg.version} / ${pkg.environment}\n作成 ${pkg.builtAt}・本体 ${bytesText(pkg.firmware.length)}`;
+  status('配布ファイルの確認が完了しました。');
+  if (state.board) showBoard(state.board.info);
+}
+
+async function downloadLatest() {
+  const latest = state.latest;
+  setBusy(true);
+  try {
+    status('最新版をダウンロードしています…');
+    const response = await fetch('firmware.zip?sha256=' + latest.sha256, {cache: 'no-store'});
+    if (!response.ok) throw new Fail(`ダウンロードできません（${response.status}）。`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length !== latest.size || await sha256(bytes) !== latest.sha256)
+      throw new Fail('ダウンロードしたファイルが最新版の情報と一致しません。もう一度お試しください。');
+    await usePackage(bytes, `最新版（インターネットから取得）`);
+  } catch (error) {
+    status(error instanceof Fail ? error.message : 'ダウンロードできません。インターネット接続を確かめてください。', true);
+  } finally { setBusy(false); }
+}
+
+// ---- Screen -----------------------------------------------------------------------------------
+function blockers() {
+  const reasons = [];
+  if (!state.pkg) reasons.push('ファームウェアを用意してください（手順1）。');
+  if (!state.board) reasons.push('Bluetoothで基板に接続してください（手順2）。');
+  if (!sendablePassword($('password').value)) reasons.push('OTAパスワードを確認してください（36文字まで、% + & = | と空白は使えません）。');
+  if (state.foreignPending) reasons.push('基板に別の内容の更新が途中で残っています。「中止」を押してからやり直してください。');
+  return reasons;
+}
+
+function render() {
+  const connected = !!(state.link && state.link.connected);
+  $('download').disabled = state.busy || !state.latest;
+  $('file').disabled = state.busy;
+  $('connect').disabled = state.busy || !navigator.bluetooth;
+  $('connect').textContent = connected ? '別の基板に接続' : 'Bluetoothで接続';
+  $('disconnect').hidden = !connected || state.busy;
+  $('password').disabled = state.busy;
+  const reasons = state.busy ? [] : blockers();
+  $('blockers').replaceChildren(...reasons.map(text => Object.assign(document.createElement('li'), {textContent: text})));
+  $('write').disabled = state.busy || reasons.length > 0 || !navigator.bluetooth;
+  $('write').textContent = state.phase === 'paused' || state.board?.info?.pending && !state.foreignPending ? '続きから書き込む' : '書き込む';
+  const transferring = state.busy && state.phase === 'transferring';
+  $('abort').hidden = !(transferring || (!state.busy && (state.phase === 'paused' || state.foreignPending || state.board?.info?.pending)));
+  $('abort').disabled = state.busy && !transferring;
+  $('abort').textContent = transferring ? '送信を止める' : '中止（基板の途中の更新を破棄）';
+  if (state.pkg && state.board) {
+    const newer = isNewer(state.pkg.version, state.board.firmware.version);
+    const note = newer === false ? '\n※ 選んだファイルは、基板と同じか古い版です。' : '';
+    const base = $('packageInfo').textContent.replace(/\n※ .*$/, '');
+    $('packageInfo').textContent = base + note;
+  }
+}
+
+function setBusy(busy, phase) {
+  state.busy = busy;
+  if (phase) state.phase = phase;
+  render();
+}
+
+async function connect() {
+  let device;
+  try { device = await navigator.bluetooth.requestDevice({filters: [{services: [SERVICE]}]}); }
+  catch (error) { if (error.name !== 'NotFoundError') status('Bluetoothの基板を選べませんでした。' + error.message, true); return; }
+  if (state.link && state.link.connected && state.link.device !== device) state.device.gatt.disconnect();
+  state.device = device;
+  state.board = null;
+  state.phase = 'idle';
+  watchDevice(device);
+  setBusy(true);
+  try {
+    status('基板に接続しています…');
+    showBoard(await openBoard(device));
+    status('基板に接続しました。');
+  } catch (error) {
+    if (device.gatt.connected) device.gatt.disconnect();
+    status(error instanceof OutcomeUnknown ? error.message + ' 再接続してください。' : error.message, true);
+    $('boardInfo').textContent = '';
+  } finally { setBusy(false); }
+}
+
+if (!navigator.bluetooth) $('unsupported').hidden = false;
+$('download').addEventListener('click', downloadLatest);
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  setBusy(true);
+  try {
+    if (file.size > MAX_ZIP) throw new Fail('ZIPが大きすぎます。');
+    await usePackage(new Uint8Array(await file.arrayBuffer()), `ファイル ${file.name}`);
+  } catch (error) { status(error.message || 'ZIPを読み込めません。', true); }
+  finally { setBusy(false); }
+});
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', () => { state.device?.gatt.disconnect(); state.board = null; $('boardInfo').textContent = ''; render(); });
+$('password').addEventListener('input', render);
+$('write').addEventListener('click', () => {
+  if (state.pkg && state.board && isNewer(state.pkg.version, state.board.firmware.version) === false &&
+      !window.confirm('選んだファイルは、基板と同じか古い版です。書き込みますか？')) return;
+  runUpdate();
+});
+$('abort').addEventListener('click', abortUpdate);
+window.addEventListener('beforeunload', event => { if (state.busy) { event.preventDefault(); event.returnValue = ''; } });
+render();
+checkLatest();
+})();
+</script>
+</body></html>
